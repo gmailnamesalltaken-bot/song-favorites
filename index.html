@@ -8,7 +8,9 @@
 <meta name="theme-color" content="#18181a" media="(prefers-color-scheme: dark)">
 <title>Song Favorites</title>
 <!--
-  Song Favorites for iPhone: a list of links, nothing plays on this page.
+  Song Favorites for iPhone: songs play in a YouTube player inside this page,
+  so a tap here starts them with sound (iPhone only allows sound on the page you tapped).
+  Play All moves on to the next song by itself.
   The lists live in the owner's Google Sheet, behind a small Google script.
   Each person opens their own setup link once; it stores the script's address
   and their personal key in this browser only (nothing personal is in this page).
@@ -68,11 +70,17 @@
     background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
     padding: 8px; margin-bottom: 8px;
   }
-  .song a {
-    display: flex; align-items: center; gap: 12px;
-    color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent;
+  .song .play {
+    display: flex; align-items: center; gap: 12px; width: 100%;
+    padding: 0; border: 0; background: none; text-align: left;
+    color: inherit; -webkit-tap-highlight-color: transparent;
   }
-  .song a:active { opacity: .6; }
+  .song .play:active { opacity: .6; }
+  .yt {
+    width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line);
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--muted); text-decoration: none; font-size: 16px;
+  }
   .art {
     flex: none; width: 96px; aspect-ratio: 16 / 9; border-radius: 8px;
     background: var(--chip) center / cover no-repeat;
@@ -95,6 +103,23 @@
   }
   .empty { color: var(--muted); text-align: center; padding: 24px 8px; }
 
+  /* The built-in player stays at the top while you scroll the list. */
+  .player {
+    position: sticky; top: 0; z-index: 5; background: var(--bg);
+    padding: 6px 0 10px; margin: -6px 0 6px;
+  }
+  .screen { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #000; }
+  .screen iframe, .screen > div { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .now { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .now-text { flex: 1; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now-text small { display: block; color: var(--muted); font-size: 12px; }
+  .ctl {
+    flex: none; padding: 8px 12px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--panel); font-size: 14px;
+  }
+  .listbar { display: flex; justify-content: flex-end; margin: -2px 0 8px; }
+  .song.playing { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+
   footer { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
   .link {
     align-self: center; border: 0; background: none; padding: 8px;
@@ -115,9 +140,18 @@
   </section>
 
   <section id="library" hidden>
+    <div class="player" id="player" hidden>
+      <div class="screen"><div id="yt"></div></div>
+      <div class="now">
+        <div class="now-text" id="nowText"></div>
+        <button class="ctl" type="button" id="nextBtn" hidden>Next ⏭</button>
+        <button class="ctl" type="button" id="stopBtn">Close</button>
+      </div>
+    </div>
     <div class="tabs" id="tabs" role="toolbar" aria-label="Playlists"></div>
+    <div class="listbar"><button class="ctl" type="button" id="playAllBtn">▶ Play all</button></div>
     <ul class="songs" id="songs"></ul>
-    <p class="tip">Songs play in their own tab, so this list stays here. Use Brave's tabs button to switch back.</p>
+    <p class="tip">Tap a song to play it here. If a song won't play here, tap ↗ to open it on YouTube.</p>
 
     <footer>
       <button class="primary" type="button" id="addBtn">Add link to playlist</button>
@@ -258,10 +292,12 @@
     const li = document.createElement("li");
     li.className = "song";
 
-    const a = document.createElement("a");
-    a.href = "https://m.youtube.com/watch?v=" + encodeURIComponent(s.videoId);
-    a.target = "songFavoritesPlayer";   // one reusable player tab; the list stays open
-    a.addEventListener("click", () => countPlay(s));
+    // A plain button, not a link: a link can make Brave open a YouTube tab before this page reacts.
+    const a = document.createElement("button");
+    a.type = "button";
+    a.className = "play";
+    a.addEventListener("click", () => playSong(s, false));
+    if (current && current.id === s.id) li.classList.add("playing");
     const art = document.createElement("span");
     art.className = "art";
     art.style.backgroundImage = "url('https://i.ytimg.com/vi/" + encodeURIComponent(s.videoId) + "/mqdefault.jpg')";
@@ -280,6 +316,15 @@
     if (isPublic) {
       meta.append(voteButton(s, 1), voteButton(s, -1));
     }
+    // For the odd song YouTube won't let other sites play: open it on YouTube instead.
+    const ext = document.createElement("a");
+    ext.className = "yt";
+    ext.href = "https://m.youtube.com/watch?v=" + encodeURIComponent(s.videoId);
+    ext.target = "_blank";
+    ext.rel = "noopener";
+    ext.textContent = "↗";
+    ext.setAttribute("aria-label", "Open " + s.title + " on YouTube");
+    meta.append(ext);
     const canRemove = isPublic ? view.me.owner : true;
     if (canRemove) {
       const x = document.createElement("button");
@@ -305,6 +350,113 @@
     b.addEventListener("click", () => vote(s, on ? 0 : dir));
     return b;
   }
+
+  // ---------- the built-in player ----------
+  // YouTube's own embedded player. iPhone allows sound because the tap happens on this page.
+  // The first song may need one tap on the player's ▶; after that, songs start by themselves.
+  let yt = null;            // the YT.Player
+  let apiReady = false;
+  let pending = null;       // song waiting for the YouTube code to load
+  let current = null;       // song in the player
+  let counted = false;      // has this song's play been counted yet?
+  let started = false;      // has anything played yet (the player is "unlocked")
+  let queue = null;         // Play All: list of song ids, and position
+  let qi = 0;
+
+  window.onYouTubeIframeAPIReady = () => {
+    apiReady = true;
+    if (pending) { const s = pending; pending = null; playSong(s, !!queue); }
+  };
+  (function loadApi() {
+    const tag = document.createElement("script");
+    tag.src = "https://www.youtube.com/iframe_api";
+    document.head.append(tag);
+  })();
+
+  function songById(id) { return view && view.songs.find((x) => x.id === id); }
+
+  function showNow(hint) {
+    const box = $("nowText");
+    box.replaceChildren(document.createTextNode(current ? current.title : ""));
+    const small = document.createElement("small");
+    small.textContent = hint || (queue ? "Playing all: " + (qi + 1) + " of " + queue.length : "Playing");
+    box.append(small);
+    $("nextBtn").hidden = !queue;
+  }
+
+  function playSong(s, fromQueue) {
+    if (!fromQueue) queue = null;
+    current = s;
+    counted = false;
+    $("player").hidden = false;
+    showNow(started ? "Loading…" : "Tap ▶ in the player to start");
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (!apiReady) { pending = s; return; }
+    if (!yt) {
+      yt = new YT.Player("yt", {
+        host: "https://www.youtube-nocookie.com",
+        videoId: s.videoId,
+        playerVars: { playsinline: 1, autoplay: 1, rel: 0 },
+        events: {
+          onReady: (e) => { try { e.target.playVideo(); } catch (_) {} },
+          onStateChange: onState,
+          onError: onPlayerError,
+        },
+      });
+    } else {
+      yt.loadVideoById(s.videoId);
+    }
+  }
+
+  function onState(e) {
+    if (e.data === YT.PlayerState.PLAYING) {
+      started = true;
+      showNow();
+      if (!counted && current) { counted = true; countPlay(current); }
+    } else if (e.data === YT.PlayerState.ENDED) {
+      if (queue) next();
+    }
+  }
+
+  function onPlayerError(e) {
+    // 101 / 150: the song's owner doesn't allow playing it on other sites. 100: removed.
+    const msg = e.data === 100 ? "That video is no longer on YouTube." :
+      "This song can't play here. Tap ↗ next to it to open it on YouTube.";
+    say(msg, true);
+    if (queue) setTimeout(next, 1500);
+  }
+
+  function playAll() {
+    const songs = view.songs.filter((x) => x.list === currentList().id);
+    if (!songs.length) return say("No songs in this list yet.");
+    queue = songs.map((x) => x.id);
+    qi = 0;
+    playSong(songs[0], true);
+  }
+
+  function next() {
+    if (!queue) return;
+    while (++qi < queue.length) {
+      const s = songById(queue[qi]);
+      if (s) return playSong(s, true);
+    }
+    queue = null;
+    showNow("Finished the list");
+  }
+
+  function closePlayer() {
+    queue = null;
+    current = null;
+    pending = null;
+    try { yt && yt.stopVideo(); } catch (_) {}
+    $("player").hidden = true;
+    render();
+  }
+
+  $("playAllBtn").addEventListener("click", playAll);
+  $("nextBtn").addEventListener("click", next);
+  $("stopBtn").addEventListener("click", closePlayer);
 
   // ---------- actions ----------
   function countPlay(s) {
