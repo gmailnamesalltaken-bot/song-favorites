@@ -10,20 +10,18 @@
 <!--
   Song Favorites for iPhone: a list of links, nothing plays on this page.
   Load the favorites.json exported from the Brave extension; tap a song to open it
-  on YouTube in Brave, add it to Brave Playlist, come back, tick it off.
+  on YouTube in Brave and add it to Brave Playlist.
   Your songs are kept only in this browser on this phone (localStorage).
 -->
 <style>
   :root {
     --bg: #f4f3f0; --panel: #ffffff; --text: #1d1d1f; --muted: #5f5f64;
     --line: #dedbd4; --accent: #c2410c; --accent-text: #ffffff; --chip: #ebe7df;
-    --ok: #15803d;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #18181a; --panel: #232326; --text: #ececee; --muted: #a3a3ab;
       --line: #38383d; --accent: #fb923c; --accent-text: #18181a; --chip: #2e2e33;
-      --ok: #4ade80;
     }
   }
   * { box-sizing: border-box; }
@@ -63,13 +61,6 @@
   .tab[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: transparent; font-weight: 600; }
   .tab .n { opacity: .7; font-size: 13px; margin-left: 4px; }
 
-  .bar {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    color: var(--muted); font-size: 14px; margin: 2px 2px 10px;
-  }
-  .bar label { display: flex; align-items: center; gap: 6px; }
-  .bar input { width: 18px; height: 18px; accent-color: var(--accent); }
-
   .songs { list-style: none; margin: 0; padding: 0; }
   .song {
     display: flex; align-items: center; gap: 12px;
@@ -89,13 +80,6 @@
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
     overflow: hidden; font-size: 15px;
   }
-  .check {
-    flex: none; width: 44px; height: 44px; border-radius: 50%;
-    border: 2px solid var(--line); background: transparent;
-    font-size: 20px; line-height: 1; color: transparent;
-  }
-  .song.done .check { background: var(--ok); border-color: var(--ok); color: #fff; }
-  .song.done .title { color: var(--muted); }
   .empty { color: var(--muted); text-align: center; padding: 24px 8px; }
 
   footer { margin-top: 22px; display: flex; flex-direction: column; gap: 10px; }
@@ -123,16 +107,11 @@
 
   <section id="library" hidden>
     <div class="tabs" id="tabs" role="toolbar" aria-label="Playlists"></div>
-    <div class="bar">
-      <span id="progress"></span>
-      <label><input type="checkbox" id="hideDone"> Hide ticked</label>
-    </div>
     <ul class="songs" id="songs"></ul>
-    <p class="tip">Tap a song to open it on YouTube. Add it to Brave Playlist, come back, and tap the circle to tick it off.</p>
+    <p class="tip">Tap a song to open it on YouTube in Brave.</p>
 
     <footer>
       <button class="plain" type="button" id="reloadBtn">Load a newer favorites.json</button>
-      <button class="plain" type="button" id="clearBtn">Clear all ticks</button>
     </footer>
   </section>
 
@@ -144,11 +123,11 @@
 (() => {
   "use strict";
   const DATA_KEY = "songFavorites.data";   // the loaded favorites
-  const UI_KEY = "songFavorites.ui";       // selected playlist, ticks, hide-ticked
+  const UI_KEY = "songFavorites.ui";       // selected playlist
   const $ = (id) => document.getElementById(id);
 
   let data = null;
-  let ui = { playlist: null, done: {}, hideDone: false };
+  let ui = { playlist: null };
 
   // Same rules as the extension: accept any YouTube link, keep only the video id.
   function videoIdOf(raw) {
@@ -190,8 +169,7 @@
 
   function load() {
     try { data = JSON.parse(localStorage.getItem(DATA_KEY)) || null; } catch (_) { data = null; }
-    try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY)) || {}); } catch (_) {}
-    if (!ui.done || typeof ui.done !== "object") ui.done = {};
+    try { ui.playlist = (JSON.parse(localStorage.getItem(UI_KEY)) || {}).playlist || null; } catch (_) {}
   }
 
   function say(text, isErr) {
@@ -230,24 +208,17 @@
       return b;
     }));
 
-    const doneCount = pl.songs.filter((s) => ui.done[s.videoId]).length;
-    $("progress").textContent = pl.songs.length
-      ? doneCount + " of " + pl.songs.length + " ticked"
-      : "";
-    $("hideDone").checked = !!ui.hideDone;
-
-    const shown = pl.songs.filter((s) => !(ui.hideDone && ui.done[s.videoId]));
     const ul = $("songs");
-    if (!shown.length) {
+    if (!pl.songs.length) {
       const li = document.createElement("li");
       li.className = "empty";
-      li.textContent = pl.songs.length ? "All ticked off. Nice!" : "No songs in this playlist.";
+      li.textContent = "No songs in this playlist.";
       ul.replaceChildren(li);
       return;
     }
-    ul.replaceChildren(...shown.map((s) => {
+    ul.replaceChildren(...pl.songs.map((s) => {
       const li = document.createElement("li");
-      li.className = "song" + (ui.done[s.videoId] ? " done" : "");
+      li.className = "song";
 
       const a = document.createElement("a");
       a.href = "https://m.youtube.com/watch?v=" + encodeURIComponent(s.videoId);
@@ -258,21 +229,7 @@
       t.className = "title";
       t.textContent = s.title;
       a.append(art, t);
-
-      const c = document.createElement("button");
-      c.type = "button";
-      c.className = "check";
-      c.textContent = "✓";
-      const label = () => c.setAttribute("aria-label", (ui.done[s.videoId] ? "Untick " : "Tick off ") + s.title);
-      label();
-      c.addEventListener("click", () => {
-        if (ui.done[s.videoId]) delete ui.done[s.videoId];
-        else ui.done[s.videoId] = true;
-        save();
-        render();
-      });
-
-      li.append(a, c);
+      li.append(a);
       return li;
     }));
   }
@@ -293,13 +250,6 @@
   $("loadBtn").addEventListener("click", pick);
   $("reloadBtn").addEventListener("click", pick);
   $("fileInput").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) readFile(f); });
-  $("hideDone").addEventListener("change", (e) => { ui.hideDone = e.target.checked; save(); render(); });
-  $("clearBtn").addEventListener("click", () => {
-    if (!confirm("Clear all the ticks? Your songs stay.")) return;
-    ui.done = {};
-    save();
-    render();
-  });
 
   // Coming back from YouTube with the Back button can restore an old copy of the page.
   window.addEventListener("pageshow", (e) => { if (e.persisted) { load(); render(); } });
