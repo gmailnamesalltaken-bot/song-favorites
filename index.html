@@ -467,6 +467,7 @@
     try { yt && yt.stopVideo(); } catch (_) {}
     setPlayerShown(false);
     render();
+    if (updateWaiting) { updateWaiting = false; checkForUpdate(); }
   }
 
   $("playAllBtn").addEventListener("click", playAll);
@@ -532,8 +533,29 @@
   $("renameBtn").addEventListener("click", renameList);
 
   // Pick up other people's changes when coming back to this tab.
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); });
-  window.addEventListener("pageshow", (e) => { if (e.persisted) refresh(); });
+  // ---------- keep the page itself up to date ----------
+  // GitHub lets browsers keep a saved copy for 10 minutes. On opening or coming back,
+  // fetch the page fresh (which also refreshes Brave's saved copy) and reload if it changed,
+  // but never while the player is open: then it waits until the player is closed.
+  const PAGE_VERSION = "2026-12-09.4";
+  let updateWaiting = false;
+
+  async function checkForUpdate() {
+    try {
+      const r = await fetch(location.pathname, { cache: "reload" });
+      const m = (await r.text()).match(/const PAGE_VERSION = "([^"]+)"/);
+      if (!m || m[1] === PAGE_VERSION) return;
+      if (sessionStorage.getItem("songFavorites.reloadedFor") === m[1]) return;   // don't loop
+      if (current) { updateWaiting = true; return; }
+      sessionStorage.setItem("songFavorites.reloadedFor", m[1]);
+      location.reload();
+    } catch (_) {}
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") { refresh(); checkForUpdate(); }
+  });
+  window.addEventListener("pageshow", (e) => { if (e.persisted) { refresh(); checkForUpdate(); } });
   window.addEventListener("hashchange", () => { if (takeSetupLink()) { render(); refresh(); } });
 
   // ---------- start ----------
@@ -544,6 +566,7 @@
   Object.assign(ui, readJSON(UI_KEY) || {});
   render();
   refresh();
+  checkForUpdate();
 })();
 </script>
 </body>
