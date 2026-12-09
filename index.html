@@ -170,7 +170,7 @@
         <button class="ctl" type="button" id="listBtn" aria-pressed="true">Playlist</button>
         <button class="ctl" type="button" id="similarBtn" aria-pressed="false">Similar songs</button>
         <span class="grow"></span>
-        <button class="ctl" type="button" id="addNowBtn">+ Add</button>
+        <button class="ctl" type="button" id="addNowBtn" hidden>+ Add</button>
       </div>
       <div class="picker" id="nowPicker" hidden></div>
     </div>
@@ -536,6 +536,8 @@
     $("similarView").hidden = m !== "similar";
     $("listBtn").setAttribute("aria-pressed", String(m === "list"));
     $("similarBtn").setAttribute("aria-pressed", String(m === "similar"));
+    $("addNowBtn").hidden = m !== "similar";   // only useful while browsing similar songs
+    $("nowPicker").hidden = true;
     window.scrollTo(0, m === "list" ? listY : 0);
   }
 
@@ -712,7 +714,7 @@
   // GitHub lets browsers keep a saved copy for 10 minutes. On opening or coming back,
   // fetch the page fresh (which also refreshes Brave's saved copy) and reload if it changed,
   // but never while the player is open: then it waits until the player is closed.
-  const PAGE_VERSION = "2026-12-09.5";
+  const PAGE_VERSION = "2026-12-09.6";
   let updateWaiting = false;
 
   async function checkForUpdate() {
