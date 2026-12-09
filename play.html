@@ -70,11 +70,17 @@
     background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
     padding: 8px; margin-bottom: 8px;
   }
-  .song a {
-    display: flex; align-items: center; gap: 12px;
-    color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent;
+  .song .play {
+    display: flex; align-items: center; gap: 12px; width: 100%;
+    padding: 0; border: 0; background: none; text-align: left;
+    color: inherit; -webkit-tap-highlight-color: transparent;
   }
-  .song a:active { opacity: .6; }
+  .song .play:active { opacity: .6; }
+  .yt {
+    width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line);
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--muted); text-decoration: none; font-size: 16px;
+  }
   .art {
     flex: none; width: 96px; aspect-ratio: 16 / 9; border-radius: 8px;
     background: var(--chip) center / cover no-repeat;
@@ -126,7 +132,7 @@
 </head>
 <body>
 <main>
-  <h1>Song Favorites</h1>
+  <h1>Song Favorites <small style="font-size:13px;font-weight:600;color:var(--accent)">PLAYER TEST</small></h1>
 
   <section class="card" id="welcome" hidden>
     <h2>Not set up yet</h2>
@@ -145,7 +151,7 @@
     <div class="tabs" id="tabs" role="toolbar" aria-label="Playlists"></div>
     <div class="listbar"><button class="ctl" type="button" id="playAllBtn">▶ Play all</button></div>
     <ul class="songs" id="songs"></ul>
-    <p class="tip">Tap a song to play it here. If a song won't play here, press and hold it to open it on YouTube.</p>
+    <p class="tip">Tap a song to play it here. If a song won't play here, tap ↗ to open it on YouTube.</p>
 
     <footer>
       <button class="primary" type="button" id="addBtn">Add link to playlist</button>
@@ -286,10 +292,11 @@
     const li = document.createElement("li");
     li.className = "song";
 
-    const a = document.createElement("a");
-    a.href = "https://m.youtube.com/watch?v=" + encodeURIComponent(s.videoId);
-    a.target = "songFavoritesPlayer";   // only used when pressing and holding to open on YouTube
-    a.addEventListener("click", (e) => { e.preventDefault(); playSong(s, false); });
+    // A plain button, not a link: a link can make Brave open a YouTube tab before this page reacts.
+    const a = document.createElement("button");
+    a.type = "button";
+    a.className = "play";
+    a.addEventListener("click", () => playSong(s, false));
     if (current && current.id === s.id) li.classList.add("playing");
     const art = document.createElement("span");
     art.className = "art";
@@ -309,6 +316,15 @@
     if (isPublic) {
       meta.append(voteButton(s, 1), voteButton(s, -1));
     }
+    // For the odd song YouTube won't let other sites play: open it on YouTube instead.
+    const ext = document.createElement("a");
+    ext.className = "yt";
+    ext.href = "https://m.youtube.com/watch?v=" + encodeURIComponent(s.videoId);
+    ext.target = "_blank";
+    ext.rel = "noopener";
+    ext.textContent = "↗";
+    ext.setAttribute("aria-label", "Open " + s.title + " on YouTube");
+    meta.append(ext);
     const canRemove = isPublic ? view.me.owner : true;
     if (canRemove) {
       const x = document.createElement("button");
@@ -406,7 +422,7 @@
   function onPlayerError(e) {
     // 101 / 150: the song's owner doesn't allow playing it on other sites. 100: removed.
     const msg = e.data === 100 ? "That video is no longer on YouTube." :
-      "This song can't play here. Press and hold it in the list to open it on YouTube.";
+      "This song can't play here. Tap ↗ next to it to open it on YouTube.";
     say(msg, true);
     if (queue) setTimeout(next, 1500);
   }
