@@ -51,6 +51,14 @@
     background: var(--accent); color: var(--accent-text); font-weight: 600;
   }
   .primary:disabled { opacity: .6; }
+  .acc { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+  .acc label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
+  .acc input {
+    font: inherit; font-size: 17px; padding: 11px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--bg); color: inherit;
+  }
+  #welcome .link { display: block; margin: 10px auto 0; }
+  .who { text-align: center; color: var(--muted); font-size: 13px; }
 
   /* Playlist buttons: one row that scrolls sideways, like the extension */
   .tabs {
@@ -153,9 +161,20 @@
 <main>
   <h1>Song Favorites</h1>
 
+  <!-- Join (from the invite link) or Sign in; also used for "Set name & password". -->
   <section class="card" id="welcome" hidden>
-    <h2>Not set up yet</h2>
-    <p>Open the setup link you were sent, on this phone, in Brave. You only need to do it once.</p>
+    <h2 id="accTitle">Sign in</h2>
+    <p id="accText"></p>
+    <form id="accForm" class="acc">
+      <label>Your name
+        <input id="accName" autocomplete="username" autocapitalize="words" maxlength="40" required>
+      </label>
+      <label>Password
+        <input id="accPw" type="password" autocomplete="current-password" maxlength="100" required>
+      </label>
+      <button class="primary" type="submit" id="accGo">Sign in</button>
+    </form>
+    <button class="link" type="button" id="accSwitch"></button>
   </section>
 
   <section id="library" hidden>
@@ -181,6 +200,8 @@
       <footer>
         <button class="primary" type="button" id="addBtn">Add link to playlist</button>
         <button class="link" type="button" id="renameBtn" hidden>Rename this list</button>
+        <p class="who" id="who"></p>
+        <button class="link" type="button" id="accountBtn"></button>
       </footer>
     </div>
 
@@ -200,6 +221,9 @@
   const CONN_KEY = "songFavorites.conn";   // { api, key } from the setup link
   const VIEW_KEY = "songFavorites.view";   // last list we got, for instant display
   const UI_KEY = "songFavorites.ui";       // selected playlist
+  // The bot's address. Not a secret: each person's own key (from signing in) is.
+  const API_URL = "https://script.google.com/macros/s/AKfycbymm_rVdy6ODPZ-BkLMV3iq-cW-OXWm47CeO0VHBCNKq1PmTGVPOYUyPrifk1VA7lVX/exec";
+  const invite = new URLSearchParams(location.search).get("invite");
   const $ = (id) => document.getElementById(id);
 
   let conn = null;
@@ -238,10 +262,10 @@
   // ---------- talking to the bot ----------
   // Sent as text/plain so the browser doesn't need a CORS preflight (Google scripts don't answer those).
   async function post(action, extra) {
-    const r = await fetch(conn.api, {
+    const r = await fetch(conn ? conn.api : API_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(Object.assign({ key: conn.key, action }, extra || {})),
+      body: JSON.stringify(Object.assign({ key: conn ? conn.key : undefined, action }, extra || {})),
     });
     const out = await r.json();
     if (!out.ok) throw new Error(out.error || "Something went wrong.");
@@ -260,7 +284,92 @@
   async function refresh() {
     if (!conn) return;
     try { await call("list"); }
-    catch (e) { if (!view) say(e.message || "Couldn't reach the song list.", true); }
+    catch (e) {
+      if (/signed out|Not signed in/.test(e.message)) { signOut(); say(e.message, true); return; }
+      if (!view) say(e.message || "Couldn't reach the song list.", true);
+    }
+  }
+
+  // ---------- accounts: join (invite link), sign in, set name & password ----------
+  let accMode = null;   // "join" | "signin" | "set"; null = show the songs
+
+  function accountMode() {
+    if (conn) return accMode === "set" ? "set" : null;
+    return accMode || (invite ? "join" : "signin");
+  }
+
+  function renderAccount(mode) {
+    const t = {
+      join: ["Join Song Favorites", "Pick a name and a password. You'll use them to sign in on other devices too (like the PC).", "Join", "Already joined? Sign in"],
+      signin: ["Sign in", invite ? "Use the name and password you picked when you joined." :
+        "Use the name and password you picked when you joined. New here? Open the invite link from your group chat.", "Sign in", invite ? "New here? Join" : ""],
+      set: ["Set name & password", "So you can sign in on other devices, like the PC extension.", "Save", "Cancel"],
+    }[mode];
+    if ($("accTitle").textContent !== t[0]) {
+      $("accName").value = mode === "set" && view && view.me.name !== "Me" ? view.me.name : "";
+      $("accPw").value = "";
+    }
+    $("accTitle").textContent = t[0];
+    $("accText").textContent = t[1];
+    $("accGo").textContent = t[2];
+    $("accSwitch").textContent = t[3];
+    $("accSwitch").hidden = !t[3];
+    $("accPw").autocomplete = mode === "signin" ? "current-password" : "new-password";
+  }
+
+  async function submitAccount(e) {
+    e.preventDefault();
+    const mode = accountMode();
+    const name = $("accName").value.trim();
+    const password = $("accPw").value;
+    $("accGo").disabled = true;
+    say(mode === "join" ? "Joining…" : mode === "set" ? "Saving…" : "Signing in…");
+    try {
+      if (mode === "set") {
+        await call("setPassword", { name, password });
+        accMode = null;
+        say("Saved. Sign in with “" + name + "” on your other devices.");
+      } else {
+        const out = await post(mode, { name, password, invite });
+        conn = { api: API_URL, key: out.key };
+        writeJSON(CONN_KEY, conn);
+        view = { me: out.me, lists: out.lists, songs: out.songs };
+        writeJSON(VIEW_KEY, view);
+        accMode = null;
+        if (invite) history.replaceState(null, "", location.pathname);
+        say(mode === "join" ? "Welcome, " + out.me.name + "!" : "Signed in.");
+      }
+      $("accPw").value = "";
+      render();
+      window.scrollTo(0, 0);
+    } catch (err) { say(err.message || "That didn't work.", true); }
+    $("accGo").disabled = false;
+  }
+
+  function signOut() {
+    try { closePlayer(); } catch (_) {}
+    conn = null;
+    view = null;
+    accMode = "signin";
+    localStorage.removeItem(CONN_KEY);
+    localStorage.removeItem(VIEW_KEY);
+    render();
+  }
+
+  function accountButton() {
+    if (view && view.me.hasPassword) {
+      if (confirm("Sign out of Song Favorites on this phone? You'll need your name and password to sign in again.")) signOut();
+    } else {
+      accMode = "set";
+      render();
+      window.scrollTo(0, 0);
+    }
+  }
+
+  function switchAccount() {
+    const mode = accountMode();
+    accMode = mode === "set" ? null : mode === "join" ? "signin" : "join";
+    render();
   }
 
   // ---------- setup link: #setup=<base64 of {api, key}> ----------
@@ -289,8 +398,10 @@
   }
 
   function render() {
-    $("welcome").hidden = !!conn;
-    $("library").hidden = !conn || !view;
+    const acc = accountMode();
+    $("welcome").hidden = !acc;
+    if (acc) renderAccount(acc);
+    $("library").hidden = !conn || !view || !!acc;
     if (!conn || !view) return;
 
     const list = currentList();
@@ -300,6 +411,8 @@
 
     $("addBtn").textContent = "Add link to " + list.name;
     $("renameBtn").hidden = isPublic;
+    $("who").textContent = view.me.hasPassword ? "Signed in as " + view.me.name : "";
+    $("accountBtn").textContent = view.me.hasPassword ? "Sign out" : "Set name & password (to sign in on other devices)";
 
     $("tabs").replaceChildren(...view.lists.map((l) => {
       const b = document.createElement("button");
@@ -700,13 +813,16 @@
 
   $("addBtn").addEventListener("click", addLink);
   $("renameBtn").addEventListener("click", renameList);
+  $("accForm").addEventListener("submit", submitAccount);
+  $("accSwitch").addEventListener("click", switchAccount);
+  $("accountBtn").addEventListener("click", accountButton);
 
   // Pick up other people's changes when coming back to this tab.
   // ---------- keep the page itself up to date ----------
   // GitHub lets browsers keep a saved copy for 10 minutes. On opening or coming back,
   // fetch the page fresh (which also refreshes Brave's saved copy) and reload if it changed,
   // but never while the player is open: then it waits until the player is closed.
-  const PAGE_VERSION = "2026-12-09.7";
+  const PAGE_VERSION = "2026-12-09.8";
   let updateWaiting = false;
 
   async function checkForUpdate() {
@@ -731,6 +847,7 @@
   localStorage.removeItem("songFavorites.data");   // the old favorites.json copy, no longer used
   conn = readJSON(CONN_KEY);
   takeSetupLink();
+  if (conn && invite) history.replaceState(null, "", location.pathname);   // already a member
   view = conn ? readJSON(VIEW_KEY) : null;
   Object.assign(ui, readJSON(UI_KEY) || {});
   render();
