@@ -384,14 +384,29 @@
     $("nextBtn").hidden = !queue;
   }
 
+  // Show or hide the player without moving the list under your finger:
+  // the player pushes the list down by its height, so scroll down by the same amount.
+  function setPlayerShown(show) {
+    const p = $("player");
+    if (p.hidden === !show) return;
+    const y = window.scrollY;
+    if (show) {
+      p.hidden = false;
+      window.scrollTo(0, y + p.offsetHeight);
+    } else {
+      const h = p.offsetHeight;
+      p.hidden = true;
+      window.scrollTo(0, Math.max(0, y - h));
+    }
+  }
+
   function playSong(s, fromQueue) {
     if (!fromQueue) queue = null;
     current = s;
     counted = false;
-    $("player").hidden = false;
+    setPlayerShown(true);
     showNow(started ? "Loading…" : "Tap ▶ in the player to start");
     render();
-    window.scrollTo({ top: 0, behavior: "smooth" });
     if (!apiReady) { pending = s; return; }
     if (!yt) {
       yt = new YT.Player("yt", {
@@ -450,7 +465,7 @@
     current = null;
     pending = null;
     try { yt && yt.stopVideo(); } catch (_) {}
-    $("player").hidden = true;
+    setPlayerShown(false);
     render();
   }
 
