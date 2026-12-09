@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-title" content="Song Favorites">
+<meta name="theme-color" content="#f4f3f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#18181a" media="(prefers-color-scheme: dark)">
+<title>Song Favorites</title>
+<!--
+  Song Favorites for iPhone: a list of links, nothing plays on this page.
+  Load the favorites.json exported from the Brave extension; tap a song to open it
+  on YouTube in Brave, add it to Brave Playlist, come back, tick it off.
+  Your songs are kept only in this browser on this phone (localStorage).
+-->
+<style>
+  :root {
+    --bg: #f4f3f0; --panel: #ffffff; --text: #1d1d1f; --muted: #5f5f64;
+    --line: #dedbd4; --accent: #c2410c; --accent-text: #ffffff; --chip: #ebe7df;
+    --ok: #15803d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #18181a; --panel: #232326; --text: #ececee; --muted: #a3a3ab;
+      --line: #38383d; --accent: #fb923c; --accent-text: #18181a; --chip: #2e2e33;
+      --ok: #4ade80;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, system-ui, "Segoe UI", sans-serif;
+    -webkit-text-size-adjust: 100%;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 16px 14px 40px; }
+  h1 { font-size: 22px; margin: 4px 0 12px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 14px; padding: 16px; margin-bottom: 14px;
+  }
+  .card h2 { font-size: 17px; margin: 0 0 8px; }
+  .card ol { margin: 0 0 14px; padding-left: 22px; }
+  .card li { margin-bottom: 6px; }
+  .primary {
+    display: block; width: 100%; padding: 13px; border: 0; border-radius: 12px;
+    background: var(--accent); color: var(--accent-text); font-weight: 600;
+  }
+
+  /* Playlist buttons: one row that scrolls sideways, like the extension */
+  .tabs {
+    display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 10px;
+    -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: none; padding: 8px 14px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--chip); white-space: nowrap;
+  }
+  .tab[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: transparent; font-weight: 600; }
+  .tab .n { opacity: .7; font-size: 13px; margin-left: 4px; }
+
+  .bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    color: var(--muted); font-size: 14px; margin: 2px 2px 10px;
+  }
+  .bar label { display: flex; align-items: center; gap: 6px; }
+  .bar input { width: 18px; height: 18px; accent-color: var(--accent); }
+
+  .songs { list-style: none; margin: 0; padding: 0; }
+  .song {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 8px; margin-bottom: 8px;
+  }
+  .song a {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px;
+    color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent;
+  }
+  .song a:active { opacity: .6; }
+  .art {
+    flex: none; width: 96px; aspect-ratio: 16 / 9; border-radius: 8px;
+    background: var(--chip) center / cover no-repeat;
+  }
+  .title {
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+    overflow: hidden; font-size: 15px;
+  }
+  .check {
+    flex: none; width: 44px; height: 44px; border-radius: 50%;
+    border: 2px solid var(--line); background: transparent;
+    font-size: 20px; line-height: 1; color: transparent;
+  }
+  .song.done .check { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .song.done .title { color: var(--muted); }
+  .empty { color: var(--muted); text-align: center; padding: 24px 8px; }
+
+  footer { margin-top: 22px; display: flex; flex-direction: column; gap: 10px; }
+  .plain {
+    padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel);
+  }
+  .msg { min-height: 1.4em; text-align: center; color: var(--muted); font-size: 14px; margin: 8px 0 0; }
+  .msg.err { color: #dc2626; }
+  .tip { color: var(--muted); font-size: 13px; text-align: center; margin: 4px 8px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Song Favorites</h1>
+
+  <section class="card" id="welcome" hidden>
+    <h2>Get your songs onto this phone</h2>
+    <ol>
+      <li>On the PC, open Song Favorites in Brave and click <b>Export backup</b>. That saves <b>favorites.json</b> in Downloads.</li>
+      <li>Send it to this phone: AirDrop, iCloud Drive, or email it to yourself and save the attachment to Files.</li>
+      <li>Tap the button below and pick <b>favorites.json</b>.</li>
+    </ol>
+    <button class="primary" type="button" id="loadBtn">Load favorites.json</button>
+  </section>
+
+  <section id="library" hidden>
+    <div class="tabs" id="tabs" role="toolbar" aria-label="Playlists"></div>
+    <div class="bar">
+      <span id="progress"></span>
+      <label><input type="checkbox" id="hideDone"> Hide ticked</label>
+    </div>
+    <ul class="songs" id="songs"></ul>
+    <p class="tip">Tap a song to open it on YouTube. Add it to Brave Playlist, come back, and tap the circle to tick it off.</p>
+
+    <footer>
+      <button class="plain" type="button" id="reloadBtn">Load a newer favorites.json</button>
+      <button class="plain" type="button" id="clearBtn">Clear all ticks</button>
+    </footer>
+  </section>
+
+  <p class="msg" id="msg" role="status"></p>
+  <input type="file" id="fileInput" accept=".json,application/json" hidden>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const DATA_KEY = "songFavorites.data";   // the loaded favorites
+  const UI_KEY = "songFavorites.ui";       // selected playlist, ticks, hide-ticked
+  const $ = (id) => document.getElementById(id);
+
+  let data = null;
+  let ui = { playlist: null, done: {}, hideDone: false };
+
+  // Same rules as the extension: accept any YouTube link, keep only the video id.
+  function videoIdOf(raw) {
+    let u;
+    try { u = new URL(raw); } catch (_) { return null; }
+    const host = u.hostname.replace(/^(www|m)\./, "");
+    let id = null;
+    if (host === "youtu.be") id = u.pathname.slice(1).split("/")[0];
+    else if (host === "youtube.com" || host === "music.youtube.com") {
+      if (u.pathname === "/watch") id = u.searchParams.get("v");
+      else {
+        const m = u.pathname.match(/^\/(?:shorts|live|embed)\/([^/?#]+)/);
+        if (m) id = m[1];
+      }
+    }
+    return id && /^[\w-]{6,20}$/.test(id) ? id : null;
+  }
+
+  // Turn the extension's export into { playlists: [ { name, songs: [ {videoId, title} ] } ] }
+  function parseExport(raw) {
+    if (!raw || typeof raw !== "object" || !raw.songs || !Array.isArray(raw.playlists)) return null;
+    const list = Array.isArray(raw.songs) ? raw.songs : Object.values(raw.songs);
+    const byId = {};
+    for (const s of list) {
+      const vid = s && videoIdOf(s.url);
+      if (vid && s.id) byId[s.id] = { videoId: vid, title: String(s.title || "").trim() || "Untitled" };
+    }
+    const playlists = raw.playlists.filter(Boolean).map((p) => ({
+      name: String(p.name || "Playlist").slice(0, 40),
+      // stored oldest-first; show newest-first like the extension does
+      songs: (Array.isArray(p.songIds) ? p.songIds : []).map((sid) => byId[sid]).filter(Boolean).reverse(),
+    }));
+    return playlists.length ? { playlists, loadedAt: new Date().toISOString() } : null;
+  }
+
+  function save() {
+    try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch (_) {}
+  }
+
+  function load() {
+    try { data = JSON.parse(localStorage.getItem(DATA_KEY)) || null; } catch (_) { data = null; }
+    try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY)) || {}); } catch (_) {}
+    if (!ui.done || typeof ui.done !== "object") ui.done = {};
+  }
+
+  function say(text, isErr) {
+    const m = $("msg");
+    m.textContent = text;
+    m.className = "msg" + (isErr ? " err" : "");
+    clearTimeout(say.t);
+    say.t = setTimeout(() => { m.textContent = ""; }, 5000);
+  }
+
+  function current() {
+    return data.playlists.find((p) => p.name === ui.playlist)
+      || data.playlists.find((p) => p.songs.length) || data.playlists[0];
+  }
+
+  function render() {
+    $("welcome").hidden = !!data;
+    $("library").hidden = !data;
+    if (!data) return;
+
+    const pl = current();
+    ui.playlist = pl.name;
+
+    const tabs = $("tabs");
+    tabs.replaceChildren(...data.playlists.map((p) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "tab";
+      b.setAttribute("aria-pressed", String(p === pl));
+      b.append(p.name);
+      const n = document.createElement("span");
+      n.className = "n";
+      n.textContent = p.songs.length;
+      b.append(n);
+      b.addEventListener("click", () => { ui.playlist = p.name; save(); render(); window.scrollTo(0, 0); });
+      return b;
+    }));
+
+    const doneCount = pl.songs.filter((s) => ui.done[s.videoId]).length;
+    $("progress").textContent = pl.songs.length
+      ? doneCount + " of " + pl.songs.length + " ticked"
+      : "";
+    $("hideDone").checked = !!ui.hideDone;
+
+    const shown = pl.songs.filter((s) => !(ui.hideDone && ui.done[s.videoId]));
+    const ul = $("songs");
+    if (!shown.length) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = pl.songs.length ? "All ticked off. Nice!" : "No songs in this playlist.";
+      ul.replaceChildren(li);
+      return;
+    }
+    ul.replaceChildren(...shown.map((s) => {
+      const li = document.createElement("li");
+      li.className = "song" + (ui.done[s.videoId] ? " done" : "");
+
+      const a = document.createElement("a");
+      a.href = "https://m.youtube.com/watch?v=" + encodeURIComponent(s.videoId);
+      const art = document.createElement("span");
+      art.className = "art";
+      art.style.backgroundImage = "url('https://i.ytimg.com/vi/" + encodeURIComponent(s.videoId) + "/mqdefault.jpg')";
+      const t = document.createElement("span");
+      t.className = "title";
+      t.textContent = s.title;
+      a.append(art, t);
+
+      const c = document.createElement("button");
+      c.type = "button";
+      c.className = "check";
+      c.textContent = "✓";
+      const label = () => c.setAttribute("aria-label", (ui.done[s.videoId] ? "Untick " : "Tick off ") + s.title);
+      label();
+      c.addEventListener("click", () => {
+        if (ui.done[s.videoId]) delete ui.done[s.videoId];
+        else ui.done[s.videoId] = true;
+        save();
+        render();
+      });
+
+      li.append(a, c);
+      return li;
+    }));
+  }
+
+  async function readFile(file) {
+    let parsed;
+    try { parsed = parseExport(JSON.parse(await file.text())); } catch (_) { parsed = null; }
+    if (!parsed) return say("That file isn't a Song Favorites backup. Pick the favorites.json from Export backup.", true);
+    data = parsed;
+    try { localStorage.setItem(DATA_KEY, JSON.stringify(data)); }
+    catch (_) { return say("Couldn't save the songs in this browser. Is Private browsing on?", true); }
+    const total = new Set(data.playlists.flatMap((p) => p.songs.map((s) => s.videoId))).size;
+    render();
+    say("Loaded " + total + " song" + (total === 1 ? "" : "s") + " in " + data.playlists.length + " playlist" + (data.playlists.length === 1 ? "" : "s") + ".");
+  }
+
+  const pick = () => { $("fileInput").value = ""; $("fileInput").click(); };
+  $("loadBtn").addEventListener("click", pick);
+  $("reloadBtn").addEventListener("click", pick);
+  $("fileInput").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) readFile(f); });
+  $("hideDone").addEventListener("change", (e) => { ui.hideDone = e.target.checked; save(); render(); });
+  $("clearBtn").addEventListener("click", () => {
+    if (!confirm("Clear all the ticks? Your songs stay.")) return;
+    ui.done = {};
+    save();
+    render();
+  });
+
+  // Coming back from YouTube with the Back button can restore an old copy of the page.
+  window.addEventListener("pageshow", (e) => { if (e.persisted) { load(); render(); } });
+
+  load();
+  render();
+})();
+</script>
+</body>
+</html>
