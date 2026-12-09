@@ -169,10 +169,7 @@
       <div class="playerbar">
         <button class="ctl" type="button" id="listBtn" aria-pressed="true">Playlist</button>
         <button class="ctl" type="button" id="similarBtn" aria-pressed="false">Similar songs</button>
-        <span class="grow"></span>
-        <button class="ctl" type="button" id="addNowBtn" hidden>+ Add</button>
       </div>
-      <div class="picker" id="nowPicker" hidden></div>
     </div>
 
     <div id="listView">
@@ -447,7 +444,6 @@
     counted = false;
     setPlayerShown(true);
     showNow(started ? "Loading…" : "Tap ▶ in the player to start");
-    $("nowPicker").hidden = true;
     render();
     if (mode === "similar") renderSimilar();
     if (!apiReady) { pending = s; return; }
@@ -508,7 +504,6 @@
     current = null;
     pending = null;
     try { yt && yt.stopVideo(); } catch (_) {}
-    $("nowPicker").hidden = true;
     if (mode !== "list") setMode("list");
     setPlayerShown(false);
     render();
@@ -536,8 +531,6 @@
     $("similarView").hidden = m !== "similar";
     $("listBtn").setAttribute("aria-pressed", String(m === "list"));
     $("similarBtn").setAttribute("aria-pressed", String(m === "similar"));
-    $("addNowBtn").hidden = m !== "similar";   // only useful while browsing similar songs
-    $("nowPicker").hidden = true;
     window.scrollTo(0, m === "list" ? listY : 0);
   }
 
@@ -649,7 +642,6 @@
 
   $("listBtn").addEventListener("click", () => setMode("list"));
   $("similarBtn").addEventListener("click", showSimilar);
-  $("addNowBtn").addEventListener("click", () => { if (current) togglePicker($("nowPicker"), current); });
 
   // ---------- actions ----------
   function countPlay(s) {
@@ -714,7 +706,7 @@
   // GitHub lets browsers keep a saved copy for 10 minutes. On opening or coming back,
   // fetch the page fresh (which also refreshes Brave's saved copy) and reload if it changed,
   // but never while the player is open: then it waits until the player is closed.
-  const PAGE_VERSION = "2026-12-09.6";
+  const PAGE_VERSION = "2026-12-09.7";
   let updateWaiting = false;
 
   async function checkForUpdate() {
