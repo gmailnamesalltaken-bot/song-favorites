@@ -108,7 +108,7 @@
   <section id="library" hidden>
     <div class="tabs" id="tabs" role="toolbar" aria-label="Playlists"></div>
     <ul class="songs" id="songs"></ul>
-    <p class="tip">Tap a song to open it on YouTube in Brave.</p>
+    <p class="tip">Songs play in their own tab, so this list stays here. Use Brave's tabs button to switch back.</p>
 
     <footer>
       <button class="plain" type="button" id="reloadBtn">Load a newer favorites.json</button>
@@ -222,6 +222,8 @@
 
       const a = document.createElement("a");
       a.href = "https://m.youtube.com/watch?v=" + encodeURIComponent(s.videoId);
+      // Every song opens in the same "player" tab, so this list stays open and tabs don't pile up.
+      a.target = "songFavoritesPlayer";
       const art = document.createElement("span");
       art.className = "art";
       art.style.backgroundImage = "url('https://i.ytimg.com/vi/" + encodeURIComponent(s.videoId) + "/mqdefault.jpg')";
