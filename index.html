@@ -150,6 +150,17 @@
   .picker .ctl { padding: 6px 10px; font-size: 13px; }
   .simhead { font-size: 14px; color: var(--muted); margin: 2px 4px 10px; }
   .simhead b { color: inherit; font-weight: 600; }
+  .search { display: flex; gap: 8px; margin: 0 0 12px; }
+  .search input {
+    flex: 1; min-width: 0; font: inherit; font-size: 17px; padding: 10px 14px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--panel); color: inherit; -webkit-appearance: none; appearance: none;
+  }
+  .search button {
+    flex: none; padding: 10px 16px; border: 0; border-radius: 999px;
+    background: var(--accent); color: var(--accent-text); font-weight: 600;
+  }
+  .searchhead { display: flex; align-items: center; gap: 8px; margin: 2px 0 10px; }
+  .searchhead .simhead { flex: 1; min-width: 0; margin: 0 4px; overflow-wrap: anywhere; }
   .channel { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
   .addbtn {
     padding: 6px 12px; border-radius: 999px; border: 1px solid var(--accent);
@@ -178,6 +189,12 @@
   </section>
 
   <section id="library" hidden>
+    <form class="search" id="searchForm" role="search">
+      <input id="searchBox" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" maxlength="300"
+             placeholder="Search for a song or artist" aria-label="Search for a song or artist">
+      <button type="submit">Search</button>
+    </form>
+
     <div class="player" id="player" hidden>
       <div class="screen"><div id="yt"></div></div>
       <div class="now">
@@ -188,6 +205,7 @@
       <div class="playerbar">
         <button class="ctl" type="button" id="listBtn" aria-pressed="true">Playlist</button>
         <button class="ctl" type="button" id="similarBtn" aria-pressed="false">Similar songs</button>
+        <button class="ctl" type="button" id="resultsBtn" aria-pressed="false">Search</button>
       </div>
     </div>
 
@@ -203,6 +221,15 @@
         <p class="who" id="who"></p>
         <button class="link" type="button" id="accountBtn"></button>
       </footer>
+    </div>
+
+    <div id="searchView" hidden>
+      <div class="searchhead">
+        <p class="simhead" id="searchHead"></p>
+        <button class="ctl" type="button" id="searchDoneBtn">Back to playlist</button>
+      </div>
+      <ul class="songs" id="searchList"></ul>
+      <p class="tip">Tap a song to play it, then Similar songs for more like it. Tap + Add to keep it in one of your lists.</p>
     </div>
 
     <div id="similarView" hidden>
@@ -347,7 +374,7 @@
   }
 
   function signOut() {
-    try { closePlayer(); } catch (_) {}
+    try { closePlayer(); clearSearch(); } catch (_) {}
     conn = null;
     view = null;
     accMode = "signin";
@@ -432,7 +459,7 @@
     if (!songs.length) {
       const li = document.createElement("li");
       li.className = "empty";
-      li.textContent = "No songs here yet. Copy a YouTube link and tap the button below.";
+      li.textContent = "No songs here yet. Search for one above, then tap + Add.";
       ul.replaceChildren(li);
       return;
     }
@@ -559,6 +586,7 @@
     showNow(started ? "Loading…" : "Tap ▶ in the player to start");
     render();
     if (mode === "similar") renderSimilar();
+    if (mode === "search") renderSearch();
     if (!apiReady) { pending = s; return; }
     if (!yt) {
       yt = new YT.Player("yt", {
@@ -617,9 +645,10 @@
     current = null;
     pending = null;
     try { yt && yt.stopVideo(); } catch (_) {}
-    if (mode !== "list") setMode("list");
+    if (mode === "similar") setMode(searchFor ? "search" : "list");
     setPlayerShown(false);
     render();
+    if (mode === "search") renderSearch();
     if (updateWaiting) { updateWaiting = false; checkForUpdate(); }
   }
 
@@ -629,7 +658,7 @@
 
   // ---------- "Similar songs" ----------
   // The bot searches YouTube for the playing song's artist and title (and remembers results).
-  let mode = "list";        // "list" or "similar"
+  let mode = "list";        // "list", "similar" or "search"
   let listY = 0;            // where the list was scrolled, to come back to it
   let simFor = null;        // the song the results are for
   let simItems = null;      // results; null while loading
@@ -642,8 +671,10 @@
     mode = m;
     $("listView").hidden = m !== "list";
     $("similarView").hidden = m !== "similar";
+    $("searchView").hidden = m !== "search";
     $("listBtn").setAttribute("aria-pressed", String(m === "list"));
     $("similarBtn").setAttribute("aria-pressed", String(m === "similar"));
+    $("resultsBtn").setAttribute("aria-pressed", String(m === "search"));
     window.scrollTo(0, m === "list" ? listY : 0);
   }
 
@@ -678,18 +709,68 @@
       b.textContent = simFor.title;
       head.append(b);
     }
-    const note = (text) => {
-      const li = document.createElement("li");
-      li.className = "empty";
-      li.textContent = text;
-      return li;
-    };
     if (simError) return ul.replaceChildren(note(simError));
     if (!simItems) return ul.replaceChildren(note("Finding similar songs…"));
     if (!simItems.length) return ul.replaceChildren(note("No similar songs found."));
     ul.replaceChildren(...simItems.map(similarItem));
   }
 
+  function note(text) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = text;
+    return li;
+  }
+
+  // ---------- search ----------
+  // Whatever is typed, searched on YouTube by the bot. A pasted YouTube link shows that one video.
+  let searchFor = "";       // what the results are for
+  let searchItems = null;   // results; null while searching
+  let searchError = "";
+
+  async function search(e) {
+    e.preventDefault();
+    const q = $("searchBox").value.replace(/\s+/g, " ").trim();
+    if (!q) return;
+    $("searchBox").blur();   // puts the keyboard away
+    searchFor = q;
+    searchItems = null;
+    searchError = "";
+    setMode("search");
+    window.scrollTo(0, 0);
+    renderSearch();
+    let items = [], error = "";
+    try { items = (await post("search", { q })).results || []; }
+    catch (err) {
+      error = /Unknown action/.test(err.message) ? "Song search isn't switched on yet." :
+        err instanceof TypeError ? "Couldn't reach the search. Check your connection and try again." : err.message;
+    }
+    if (searchFor !== q) return;   // another search was started meanwhile
+    searchItems = items;
+    searchError = error;
+    renderSearch();
+  }
+
+  function renderSearch() {
+    const b = document.createElement("b");
+    b.textContent = searchFor;
+    $("searchHead").replaceChildren("Results for ", b);
+    const ul = $("searchList");
+    if (searchError) return ul.replaceChildren(note(searchError));
+    if (!searchItems) return ul.replaceChildren(note("Searching…"));
+    if (!searchItems.length) return ul.replaceChildren(note("Nothing found. Try other words."));
+    ul.replaceChildren(...searchItems.map(similarItem));
+  }
+
+  function clearSearch() {
+    searchFor = "";
+    searchItems = null;
+    searchError = "";
+    $("searchBox").value = "";
+    if (mode === "search") setMode("list");
+  }
+
+  // One found song (search results and similar songs).
   function similarItem(it) {
     const li = document.createElement("li");
     li.className = "song";
@@ -724,7 +805,14 @@
     add.className = "addbtn";
     add.textContent = "+ Add";
     add.addEventListener("click", () => togglePicker(picker, it));
-    meta.append(add);
+    const ext = document.createElement("a");
+    ext.className = "yt";
+    ext.href = "https://m.youtube.com/watch?v=" + encodeURIComponent(it.videoId);
+    ext.target = "_blank";
+    ext.rel = "noopener";
+    ext.textContent = "↗";
+    ext.setAttribute("aria-label", "Open on YouTube");
+    meta.append(add, ext);
     li.append(a, meta, picker);
     return li;
   }
@@ -755,6 +843,13 @@
 
   $("listBtn").addEventListener("click", () => setMode("list"));
   $("similarBtn").addEventListener("click", showSimilar);
+  $("resultsBtn").addEventListener("click", () => {
+    if (searchFor) { setMode("search"); return renderSearch(); }
+    window.scrollTo(0, 0);   // nothing searched yet: go to the box
+    $("searchBox").focus();
+  });
+  $("searchDoneBtn").addEventListener("click", clearSearch);
+  $("searchForm").addEventListener("submit", search);
 
   // ---------- actions ----------
   function countPlay(s) {
@@ -822,7 +917,7 @@
   // GitHub lets browsers keep a saved copy for 10 minutes. On opening or coming back,
   // fetch the page fresh (which also refreshes Brave's saved copy) and reload if it changed,
   // but never while the player is open: then it waits until the player is closed.
-  const PAGE_VERSION = "2026-12-09.8";
+  const PAGE_VERSION = "2026-12-16.1";
   let updateWaiting = false;
 
   async function checkForUpdate() {
