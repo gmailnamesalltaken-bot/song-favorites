@@ -160,6 +160,7 @@
   }
   .steps b { display: block; line-height: 28px; }
   .steps p { font-size: 14px; }
+  .steps .after { margin-top: 10px; font-size: 15px; color: var(--text); }
   a.primary { margin-top: 10px; text-align: center; text-decoration: none; }
   #guide .link, #iconCard .link { display: block; margin: 4px auto 0; }
   .search { display: flex; gap: 8px; margin: 0 0 12px; }
@@ -191,9 +192,10 @@
     <ol class="steps">
       <li><b>Get the Brave browser</b>
         <p>It's free. Song Favorites works best in it. Already have it? Go to step 2.</p>
-        <a class="primary" id="getBrave" target="_blank" rel="noopener">Get Brave</a></li>
+        <a class="primary" id="getBrave" target="_blank" rel="noopener">Get Brave</a>
+        <p class="after"><strong>After it installs, don't tap Open.</strong> Come back to this page and tap step 2.</p></li>
       <li><b>Join in Brave</b>
-        <p>Come back here after installing, then tap this. Choose Open if your phone asks.</p>
+        <p>Tap this once Brave is installed. If your phone asks, choose Open.</p>
         <a class="primary" id="openBrave">Open in Brave and join</a></li>
     </ol>
     <button class="link" type="button" id="skipGuide">Continue in this browser instead</button>
@@ -975,7 +977,7 @@
   // GitHub lets browsers keep a saved copy for 10 minutes. On opening or coming back,
   // fetch the page fresh (which also refreshes Brave's saved copy) and reload if it changed,
   // but never while the player is open: then it waits until the player is closed.
-  const PAGE_VERSION = "2026-12-16.2";
+  const PAGE_VERSION = "2026-12-16.3";
   let updateWaiting = false;
 
   async function checkForUpdate() {
