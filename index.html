@@ -6,6 +6,8 @@
 <meta name="apple-mobile-web-app-title" content="Song Favorites">
 <meta name="theme-color" content="#f4f3f0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#18181a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
 <title>Song Favorites</title>
 <!--
   Song Favorites for iPhone: songs play in a YouTube player inside this page,
@@ -150,6 +152,16 @@
   .picker .ctl { padding: 6px 10px; font-size: 13px; }
   .simhead { font-size: 14px; color: var(--muted); margin: 2px 4px 10px; }
   .simhead b { color: inherit; font-weight: 600; }
+  .steps { list-style: none; margin: 14px 0 0; padding: 0; counter-reset: step; }
+  .steps li { counter-increment: step; position: relative; padding: 0 0 18px 40px; }
+  .steps li::before {
+    content: counter(step); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%;
+    background: var(--accent); color: var(--accent-text); font-weight: 600; text-align: center; line-height: 28px;
+  }
+  .steps b { display: block; line-height: 28px; }
+  .steps p { font-size: 14px; }
+  a.primary { margin-top: 10px; text-align: center; text-decoration: none; }
+  #guide .link, #iconCard .link { display: block; margin: 4px auto 0; }
   .search { display: flex; gap: 8px; margin: 0 0 12px; }
   .search input {
     flex: 1; min-width: 0; font: inherit; font-size: 17px; padding: 10px 14px; border-radius: 999px;
@@ -171,6 +183,29 @@
 <body>
 <main>
   <h1>Song Favorites</h1>
+
+  <!-- What a friend sees first on an iPhone, from the invite link. -->
+  <section class="card" id="guide" hidden>
+    <h2>Welcome to Song Favorites</h2>
+    <p>Our shared music list. Setting it up takes a few minutes, once.</p>
+    <ol class="steps">
+      <li><b>Get the Brave browser</b>
+        <p>It's free. Song Favorites works best in it. Already have it? Go to step 2.</p>
+        <a class="primary" id="getBrave" target="_blank" rel="noopener">Get Brave</a></li>
+      <li><b>Join in Brave</b>
+        <p>Come back here after installing, then tap this. Choose Open if your phone asks.</p>
+        <a class="primary" id="openBrave">Open in Brave and join</a></li>
+    </ol>
+    <button class="link" type="button" id="skipGuide">Continue in this browser instead</button>
+  </section>
+
+  <!-- After joining on an iPhone: the Home Screen icon. -->
+  <section class="card" id="iconCard" hidden>
+    <h2>Last step: add the icon</h2>
+    <p id="iconText"></p>
+    <a class="primary" id="iconLink" target="_blank" rel="noopener">Get the icon</a>
+    <button class="link" type="button" id="iconDone">Done, hide this</button>
+  </section>
 
   <!-- Join (from the invite link) or Sign in; also used for "Set name & password". -->
   <section class="card" id="welcome" hidden>
@@ -250,7 +285,13 @@
   const UI_KEY = "songFavorites.ui";       // selected playlist
   // The bot's address. Not a secret: each person's own key (from signing in) is.
   const API_URL = "https://script.google.com/macros/s/AKfycbymm_rVdy6ODPZ-BkLMV3iq-cW-OXWm47CeO0VHBCNKq1PmTGVPOYUyPrifk1VA7lVX/exec";
-  const invite = new URLSearchParams(location.search).get("invite");
+  const PAGE_URL = "https://gmailnamesalltaken-bot.github.io/song-favorites/";
+  // The shared iPhone shortcut that opens this page in Brave (made in the Shortcuts app). No keys in it.
+  const SHORTCUT_LINK = "https://www.icloud.com/shortcuts/3e12cc2bb4474a0eae7b28444dc430ff";
+  const ICON_KEY = "songFavorites.iconTip";   // "1" after joining, until the icon card is closed
+  const params = new URLSearchParams(location.search);
+  const invite = params.get("invite");
+  const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const $ = (id) => document.getElementById(id);
 
   let conn = null;
@@ -320,6 +361,20 @@
   // ---------- accounts: join (invite link), sign in, set name & password ----------
   let accMode = null;   // "join" | "signin" | "set"; null = show the songs
 
+  // The guide is for an iPhone (or iPad) that isn't in Brave yet ("join=1" is the link from the guide itself).
+  let guideSkipped = params.has("join") || !!navigator.brave;
+  function guideWanted() { return !!(invite && iPhone && !conn && !guideSkipped); }
+
+  function setUpGuide() {
+    const to = PAGE_URL + "?invite=" + encodeURIComponent(invite || "") + "&join=1";
+    $("getBrave").href = "https://apps.apple.com/app/id1052879175";
+    $("openBrave").href = "brave://open-url?url=" + encodeURIComponent(to);
+    $("skipGuide").addEventListener("click", () => { guideSkipped = true; render(); window.scrollTo(0, 0); });
+    $("iconText").textContent = "Tap the button and add the shortcut. Then, in the Shortcuts app, press and hold Song Favorites, tap Share, then Add to Home Screen.";
+    $("iconLink").href = SHORTCUT_LINK || "#";
+    $("iconDone").addEventListener("click", () => { localStorage.removeItem(ICON_KEY); render(); });
+  }
+
   function accountMode() {
     if (conn) return accMode === "set" ? "set" : null;
     return accMode || (invite ? "join" : "signin");
@@ -363,6 +418,7 @@
         view = { me: out.me, lists: out.lists, songs: out.songs };
         writeJSON(VIEW_KEY, view);
         accMode = null;
+        if (mode === "join" && iPhone) localStorage.setItem(ICON_KEY, "1");
         if (invite) history.replaceState(null, "", location.pathname);
         say(mode === "join" ? "Welcome, " + out.me.name + "!" : "Signed in.");
       }
@@ -426,7 +482,9 @@
 
   function render() {
     const acc = accountMode();
-    $("welcome").hidden = !acc;
+    $("guide").hidden = !guideWanted();
+    $("welcome").hidden = !acc || guideWanted();
+    $("iconCard").hidden = !conn || !iPhone || !SHORTCUT_LINK || localStorage.getItem(ICON_KEY) !== "1";
     if (acc) renderAccount(acc);
     $("library").hidden = !conn || !view || !!acc;
     if (!conn || !view) return;
@@ -917,7 +975,7 @@
   // GitHub lets browsers keep a saved copy for 10 minutes. On opening or coming back,
   // fetch the page fresh (which also refreshes Brave's saved copy) and reload if it changed,
   // but never while the player is open: then it waits until the player is closed.
-  const PAGE_VERSION = "2026-12-16.1";
+  const PAGE_VERSION = "2026-12-16.2";
   let updateWaiting = false;
 
   async function checkForUpdate() {
@@ -945,6 +1003,7 @@
   if (conn && invite) history.replaceState(null, "", location.pathname);   // already a member
   view = conn ? readJSON(VIEW_KEY) : null;
   Object.assign(ui, readJSON(UI_KEY) || {});
+  setUpGuide();
   render();
   refresh();
   checkForUpdate();
